@@ -1,9 +1,10 @@
 node_modules
 dist
+dist-server
 .git
 .gitignore
 *.md
-server/chargeflow.db
+server/chargeflow.db*
 .vscode
 .env
 .env.*

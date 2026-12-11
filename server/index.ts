@@ -2,7 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import Database from 'better-sqlite3';
-import mqtt, { type IClientOptions, type MqttClient } from 'mqtt';
+import type { IClientOptions, MqttClient } from 'mqtt';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -501,7 +501,8 @@ async function ensureMqttClient(config: MqttConfig): Promise<MqttClient> {
             : `chargeflow_${Math.random().toString(16).slice(2, 10)}`,
     };
 
-    const client = mqtt.connect(config.brokerUrl.trim(), options);
+    const { connect } = await import('mqtt');
+    const client = connect(config.brokerUrl.trim(), options);
 
     await new Promise<void>((resolve, reject) => {
         const onConnect = (): void => {
