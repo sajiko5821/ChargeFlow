@@ -1,5 +1,5 @@
 # ── Stage 1: Build frontend & server ──
-FROM node:22-alpine AS builder
+FROM node:25-alpine AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY . .
 RUN npm run build
 
 # ── Stage 2: Production image ──
-FROM node:22-alpine
+FROM node:25-alpine
 
 # Install su-exec to switch users safely at runtime
 RUN apk add --no-cache su-exec
