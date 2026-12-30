@@ -119,6 +119,8 @@ volumes:
 | ----------------------- | ---------------------- | ------------------------------------------------------------------ |
 | `PORT`                  | `7920`                 | HTTP server port                                                   |
 | `NODE_ENV`              | `production`           | Runtime mode in Docker images (enables production hardening paths) |
+| `APP_VERSION`           | `dev`                  | Application version logged at startup (set during Docker build)    |
+| `LOG_LEVEL`             | `info`                 | Minimum log level (`debug`, `info`, `warn`, `error`)               |
 | `DB_PATH`               | `/data/chargeflow.db`  | Path to SQLite database file                                       |
 | `CSV_PATH`              | `/data/chargeflow.csv` | Path to CSV export file (set to `""` to disable)                   |
 | `MQTT_ENABLED`          | `false`                | Enable local MQTT push integration                                 |
@@ -130,6 +132,19 @@ volumes:
 | `MQTT_CLIENT_ID`        | `""`                   | Optional MQTT client ID                                            |
 
 If `NODE_ENV` is not set (or set to anything other than `production`), the backend uses development behavior.
+
+### Logging
+
+ChargeFlow emits structured logs in the following format:
+
+```text
+<ISO timestamp> [<LEVEL>] [<component>] <message> | key=value ...
+```
+
+- **Startup version:** The resolved application version (`APP_VERSION`, Git tag, `dev`, or `package.json`) is logged immediately on startup together with runtime metadata (`nodeVersion`, `env`, `port`, `dbPath`, `csvPath`).
+- **Runtime errors:** Unhandled Express route errors, uncaught exceptions, unhandled promise rejections, and CSV/database failures are logged with context and stack traces.
+- **Connection failures:** Failed SQLite initialization, MQTT broker connection/publish errors (including timeouts and unexpected disconnects), and HTTP server bind/client errors are logged with timestamps, sanitized target addresses, affected components, and actionable failure reasons (sensitive values like passwords are redacted).
+- **Frontend console:** Browser logs follow the same format, including the app version at bootstrap, global runtime errors, and API connection or HTTP failures.
 
 ### CSV Backup to External Volume
 
