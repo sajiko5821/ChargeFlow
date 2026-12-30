@@ -3,6 +3,7 @@ export type Locale = 'de' | 'en';
 export interface Translations {
     // App
     appName: string;
+    version: string;
     loadingDatabase: string;
     lightMode: string;
     darkMode: string;
@@ -114,6 +115,7 @@ export interface Translations {
 
 const de: Translations = {
     appName: 'ChargeFlow',
+    version: 'Version',
     loadingDatabase: 'Datenbank wird geladen…',
     lightMode: 'Heller Modus',
     darkMode: 'Dunkler Modus',
@@ -219,6 +221,7 @@ const de: Translations = {
 
 const en: Translations = {
     appName: 'ChargeFlow',
+    version: 'Version',
     loadingDatabase: 'Loading database…',
     lightMode: 'Light mode',
     darkMode: 'Dark mode',

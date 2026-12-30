@@ -71,10 +71,19 @@ function App() {
       <header className="sticky top-0 z-40 bg-[var(--color-header-bg)] backdrop-blur-sm border-b border-[var(--color-border)] px-4 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)] flex items-center justify-center">
+            <div className="w-8 h-8 shrink-0 rounded-lg bg-[var(--color-primary)] flex items-center justify-center">
               <Zap size={18} className="text-white" />
             </div>
-            <h1 className="text-lg font-bold text-[var(--color-text)]">ChargeFlow</h1>
+            <div className="flex flex-col">
+              <h1 className="text-lg font-bold leading-tight text-[var(--color-text)]">{t.appName}</h1>
+              <span
+                className="text-[11px] font-medium leading-tight text-[var(--color-text-muted)]"
+                title={`${t.version} ${__APP_VERSION__}`}
+                aria-label={`${t.version} ${__APP_VERSION__}`}
+              >
+                {__APP_VERSION__}
+              </span>
+            </div>
           </div>
           <div className="flex items-center gap-1">
             <button
