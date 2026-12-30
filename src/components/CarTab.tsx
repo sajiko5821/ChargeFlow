@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Car, Save, Edit3, RotateCcw, Trash2, Plus, Tag } from 'lucide-react';
 import type { CarData, ChargerDeal } from '../types';
 import { useI18n } from '../i18n/I18nContext';
+import { logger } from '../utils/logger';
 
 interface CarTabProps {
     carData: CarData;
@@ -41,7 +42,7 @@ export function CarTab({ carData, deals, onSave, onAddDeal, onUpdateDeal, onDele
             await onSave(form);
             setEditing(false);
         } catch (err) {
-            console.error('Error saving:', err);
+            logger.error('ui', 'Failed to save car data', { action: 'save_car' }, err);
             alert(t.errorSavingCar);
         }
     };
@@ -57,7 +58,7 @@ export function CarTab({ carData, deals, onSave, onAddDeal, onUpdateDeal, onDele
             setForm(DEFAULT_CAR);
             setEditing(true);
         } catch (err) {
-            console.error('Error resetting:', err);
+            logger.error('ui', 'Failed to reset car data', { action: 'reset_car' }, err);
         }
     };
 
@@ -96,7 +97,10 @@ export function CarTab({ carData, deals, onSave, onAddDeal, onUpdateDeal, onDele
             }
             resetDealForm();
         } catch (err) {
-            console.error('Error saving deal:', err);
+            logger.error('ui', 'Failed to save charger deal', {
+                action: editingDealId ? 'update_deal' : 'add_deal',
+                dealId: editingDealId || undefined,
+            }, err);
             alert(t.errorSavingDeal);
         }
     };
@@ -108,7 +112,7 @@ export function CarTab({ carData, deals, onSave, onAddDeal, onUpdateDeal, onDele
                 resetDealForm();
             }
         } catch (err) {
-            console.error('Error deleting deal:', err);
+            logger.error('ui', 'Failed to delete charger deal', { action: 'delete_deal', dealId: id }, err);
             alert(t.errorSavingDeal);
         }
     };

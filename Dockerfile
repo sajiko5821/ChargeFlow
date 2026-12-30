@@ -5,6 +5,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG APP_VERSION=dev
+ENV VITE_APP_VERSION=${APP_VERSION}
 RUN npm run build && npm prune --omit=dev && npm cache clean --force
 
 # ── Stage 2: Production image ──
@@ -14,6 +16,9 @@ FROM node:26-alpine
 RUN apk add --no-cache su-exec
 
 WORKDIR /app
+
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
 
 # Copy package.json (ESM), production deps, built frontend & compiled server
 COPY package.json ./

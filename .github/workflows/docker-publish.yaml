@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -42,8 +44,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}
           tags: |
-            # Tag as 'latest' only on the main branch
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
+            # Tag as 'latest' on the main branch and stable release tags
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || (github.ref_type == 'tag' && !contains(github.ref_name, '-')) }}
 
             # Tag as 'dev' only on dev branch
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
@@ -54,6 +56,20 @@ jobs:
             # Tag with short commit SHA
             # type=sha,prefix=,format=short
 
+      - name: Resolve app version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_REF}" == "refs/heads/dev" ]]; then
+            VERSION="dev"
+          else
+            LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+            VERSION="${LATEST_TAG:-dev}"
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
         with:
@@ -62,6 +78,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha,scope=Dockerfile
           cache-to: type=gha,mode=max,scope=Dockerfile
           platforms: linux/amd64,linux/arm64

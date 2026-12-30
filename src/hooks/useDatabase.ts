@@ -13,6 +13,7 @@ import {
     deleteDealAndPersist,
 } from '../db/database';
 import type { CarData, ChargerDeal, ChargingSession } from '../types';
+import { logger } from '../utils/logger';
 
 const DEFAULT_CAR: CarData = {
     name: '',
@@ -35,14 +36,19 @@ interface UseDatabase {
     deleteDeal: (id: string) => Promise<void>;
 }
 
-export function useDatabase(): UseDatabase {
+export function useDatabase(enabled: boolean = true): UseDatabase {
     const [ready, setReady] = useState(false);
     const [carData, setCarData] = useState<CarData>(DEFAULT_CAR);
     const [sessions, setSessions] = useState<ChargingSession[]>([]);
     const [deals, setDeals] = useState<ChargerDeal[]>([]);
 
-    // Initialize DB on mount
+    // Initialize DB when enabled (after auth check passes)
     useEffect(() => {
+        if (!enabled) {
+            return;
+        }
+
+        let cancelled = false;
         initDatabase()
             .then(async () => {
                 const [carResult, sessionsResult, dealsResult] = await Promise.allSettled([
@@ -51,31 +57,39 @@ export function useDatabase(): UseDatabase {
                     getAllDeals(),
                 ]);
 
+                if (cancelled) return;
+
                 if (carResult.status === 'fulfilled') {
                     setCarData(carResult.value);
                 } else {
-                    console.error('Failed to load car data:', carResult.reason);
+                    logger.error('ui', 'Failed to load car data', { action: 'load_car' }, carResult.reason);
                 }
 
                 if (sessionsResult.status === 'fulfilled') {
                     setSessions(sessionsResult.value);
                 } else {
-                    console.error('Failed to load sessions:', sessionsResult.reason);
+                    logger.error('ui', 'Failed to load sessions', { action: 'load_sessions' }, sessionsResult.reason);
                 }
 
                 if (dealsResult.status === 'fulfilled') {
                     setDeals(dealsResult.value);
                 } else {
-                    console.error('Failed to load deals:', dealsResult.reason);
+                    logger.error('ui', 'Failed to load deals', { action: 'load_deals' }, dealsResult.reason);
                 }
 
                 setReady(true);
             })
             .catch((err) => {
-                console.error('Failed to initialize database:', err);
+                if (cancelled) return;
+                logger.error('ui', 'Failed to initialize database', { action: 'init_database' }, err);
                 setReady(true);
             });
-    }, []);
+
+        return () => {
+            cancelled = true;
+            setReady(false);
+        };
+    }, [enabled]);
 
     const saveCar = useCallback(async (car: CarData) => {
         await saveCarAndPersist(car);
@@ -115,10 +129,10 @@ export function useDatabase(): UseDatabase {
     }, []);
 
     return {
-        ready,
-        carData,
-        sessions,
-        deals,
+        ready: enabled && ready,
+        carData: enabled ? carData : DEFAULT_CAR,
+        sessions: enabled ? sessions : [],
+        deals: enabled ? deals : [],
         saveCar,
         addSession: addSessionCb,
         updateSession: updateSessionCb,

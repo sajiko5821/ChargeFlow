@@ -47,3 +47,22 @@ export type TabId = 'car' | 'charging' | 'calculator' | 'statistics';
 /** Single source of truth for tab order. Used for navigation, URL routing, and validation. */
 export const TAB_ORDER: TabId[] = ['charging', 'statistics', 'calculator', 'car'];
 
+export interface AuthUser {
+    id: string;
+    username: string | null;
+    email: string | null;
+    displayName: string;
+    authMethod: 'local' | 'oidc';
+}
+
+export interface AuthStatus {
+    authEnabled: boolean;
+    authenticated: boolean;
+    needsSetup: boolean;
+    localEnabled: boolean;
+    oidcEnabled: boolean;
+    oidcDisplayName: string;
+    oidcAutoRedirect: boolean;
+    user: AuthUser | null;
+}
+
