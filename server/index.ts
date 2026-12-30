@@ -13,9 +13,14 @@ import {
     logger,
     markErrorLogged,
     printStartupBanner,
+    sanitizeRequestPath,
     sanitizeUrl,
 } from './logger.js';
 import { resolveAppVersion } from './version.js';
+import { loadAuthConfig, validateAuthConfig } from './auth/config.js';
+import { bootstrapAdminUser, cleanupExpiredAuthRecords, initAuthTables } from './auth/db.js';
+import { createRequireAuthMiddleware } from './auth/middleware.js';
+import { createAuthRouter } from './auth/router.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -92,8 +97,16 @@ function closeMqttClient(client: MqttClient | null): void {
 
 const APP_VERSION = resolveAppVersion();
 const dbPath = process.env.DB_PATH || path.join(__dirname, 'chargeflow.db');
+const authConfig = loadAuthConfig();
 
 printStartupBanner(APP_VERSION);
+
+try {
+    validateAuthConfig(authConfig, IS_PRODUCTION);
+} catch (err) {
+    logger.error('auth', 'Invalid authentication configuration', {}, err);
+    process.exit(1);
+}
 
 logger.info('server', `Starting ChargeFlow ${APP_VERSION}`, {
     version: APP_VERSION,
@@ -102,6 +115,9 @@ logger.info('server', `Starting ChargeFlow ${APP_VERSION}`, {
     port: PORT,
     dbPath,
     csvPath: CSV_PATH || 'disabled',
+    authEnabled: authConfig.enabled,
+    localAuth: authConfig.enabled && authConfig.localEnabled,
+    oidcAuth: authConfig.enabled && authConfig.oidc.enabled,
 });
 
 process.on('uncaughtException', (err) => {
@@ -190,6 +206,9 @@ function initDatabase(databasePath: string): Database.Database {
         MQTT_ENV_CLIENT_ID
     );
 
+    initAuthTables(database);
+    cleanupExpiredAuthRecords(database);
+
     return database;
 }
 
@@ -201,6 +220,22 @@ try {
     logger.connectionFailed('db', dbPath, err, { operation: 'database_init' });
     process.exit(1);
 }
+
+try {
+    await bootstrapAdminUser(db, authConfig);
+} catch (err) {
+    logger.error('auth', 'Failed to bootstrap initial local admin user', {}, err);
+    process.exit(1);
+}
+
+const authCleanupTimer = setInterval(() => {
+    try {
+        cleanupExpiredAuthRecords(db);
+    } catch (err) {
+        logger.error('auth', 'Failed to clean up expired auth records', {}, err);
+    }
+}, 15 * 60 * 1000);
+authCleanupTimer.unref();
 
 // ── Middleware ──
 app.disable('x-powered-by');
@@ -251,10 +286,11 @@ app.use((req, res, next) => {
     const startTime = Date.now();
     res.on('finish', () => {
         const durationMs = Date.now() - startTime;
+        const safePath = sanitizeRequestPath(req.originalUrl);
         if (res.statusCode >= 500 && !res.locals.errorLogged) {
             logger.error('http', 'HTTP request failed', {
                 method: req.method,
-                path: req.originalUrl,
+                path: safePath,
                 status: res.statusCode,
                 durationMs,
                 ip: req.ip,
@@ -262,7 +298,7 @@ app.use((req, res, next) => {
         } else if (res.statusCode >= 400 && req.originalUrl.startsWith('/api') && !res.locals.errorLogged) {
             logger.warn('http', 'API request returned client error', {
                 method: req.method,
-                path: req.originalUrl,
+                path: safePath,
                 status: res.statusCode,
                 durationMs,
                 ip: req.ip,
@@ -917,6 +953,17 @@ void pushMqttSnapshot().catch((err) => {
     logMqttPushFailure('startup', err);
 });
 
+// ── Public System & Auth Routes ──
+
+app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+});
+
+app.use('/api/auth', createAuthRouter(db, authConfig, IS_PRODUCTION));
+
+// Protect all subsequent /api/* routes when authentication is enabled
+app.use('/api', createRequireAuthMiddleware(db, authConfig));
+
 // ── Car Routes ──
 
 app.get('/api/car', (_req, res) => {
@@ -1274,7 +1321,7 @@ app.use('/api/{*path}', (_req, res) => {
 
 // Redirect root to /charging
 app.get('/', (_req, res) => {
-    res.redirect(301, '/charging');
+    res.redirect(302, '/charging');
 });
 
 // ── Static Files (production) ──
@@ -1308,7 +1355,7 @@ app.use((err: unknown, req: express.Request, res: express.Response, next: expres
     const details = extractErrorDetails(err);
     const context = {
         method: req.method,
-        path: req.originalUrl,
+        path: sanitizeRequestPath(req.originalUrl),
         status,
         ip: req.ip,
     };
@@ -1362,6 +1409,8 @@ function shutdown(signal: string): void {
         signal,
         version: APP_VERSION,
     });
+
+    clearInterval(authCleanupTimer);
 
     if (mqttClient) {
         closeMqttClient(mqttClient);

@@ -1,7 +1,13 @@
-import type { CarData, ChargerDeal, ChargingSession } from '../types';
+import type { AuthStatus, AuthUser, CarData, ChargerDeal, ChargingSession } from '../types';
 import { logger } from '../utils/logger';
 
 const API_BASE = '/api';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+    unauthorizedHandler = handler;
+}
 
 async function readErrorMessage(res: Response): Promise<string | undefined> {
     try {
@@ -23,17 +29,24 @@ async function readErrorMessage(res: Response): Promise<string | undefined> {
 async function apiFetch(
     path: string,
     init?: RequestInit,
-    options?: { allowNotFound?: boolean; fallbackMessage?: string }
+    options?: { allowNotFound?: boolean; fallbackMessage?: string; skipUnauthorizedHandler?: boolean }
 ): Promise<Response> {
     const url = `${API_BASE}${path}`;
     const method = init?.method || 'GET';
 
     let res: Response;
     try {
-        res = await fetch(url, init);
+        res = await fetch(url, {
+            credentials: 'same-origin',
+            ...init,
+        });
     } catch (err) {
         logger.connectionFailed('api', url, err, { method });
         throw err;
+    }
+
+    if (res.status === 401 && !options?.skipUnauthorizedHandler) {
+        unauthorizedHandler?.();
     }
 
     if (!res.ok && !(options?.allowNotFound && res.status === 404)) {
@@ -172,6 +185,65 @@ export async function deleteDealAndPersist(id: string): Promise<void> {
         { method: 'DELETE' },
         { fallbackMessage: 'Failed to delete deal' }
     );
+}
+
+// ── Auth ──
+
+export async function getAuthStatus(): Promise<AuthStatus> {
+    const res = await apiFetch('/auth/status', undefined, {
+        fallbackMessage: 'Failed to fetch auth status',
+        skipUnauthorizedHandler: true,
+    });
+    return res.json();
+}
+
+export async function setupLocalAdmin(payload: {
+    username: string;
+    password: string;
+    email?: string;
+    displayName?: string;
+}): Promise<{ ok: boolean; user: AuthUser }> {
+    const res = await apiFetch(
+        '/auth/setup',
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        },
+        {
+            fallbackMessage: 'Failed to create admin account',
+            skipUnauthorizedHandler: true,
+        }
+    );
+    return res.json();
+}
+
+export async function loginLocal(identifier: string, password: string): Promise<{ ok: boolean; user: AuthUser }> {
+    const res = await apiFetch(
+        '/auth/login',
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier, password }),
+        },
+        {
+            fallbackMessage: 'Failed to sign in',
+            skipUnauthorizedHandler: true,
+        }
+    );
+    return res.json();
+}
+
+export async function logoutAuth(): Promise<{ ok: boolean; logoutUrl?: string }> {
+    const res = await apiFetch(
+        '/auth/logout',
+        { method: 'POST' },
+        {
+            fallbackMessage: 'Failed to sign out',
+            skipUnauthorizedHandler: true,
+        }
+    );
+    return res.json();
 }
 
 // ── Init (no-op, kept for compatibility) ──

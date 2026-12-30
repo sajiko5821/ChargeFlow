@@ -5,8 +5,41 @@ export interface Translations {
     appName: string;
     version: string;
     loadingDatabase: string;
+    loadingAuth: string;
     lightMode: string;
     darkMode: string;
+
+    // Auth
+    signIn: string;
+    signInSubtitle: string;
+    setupTitle: string;
+    setupSubtitle: string;
+    createAdminAccount: string;
+    username: string;
+    usernamePlaceholder: string;
+    usernameOrEmail: string;
+    usernameOrEmailPlaceholder: string;
+    emailOptional: string;
+    emailPlaceholder: string;
+    password: string;
+    passwordPlaceholder: string;
+    confirmPassword: string;
+    confirmPasswordPlaceholder: string;
+    passwordTooShort: string;
+    passwordsDoNotMatch: string;
+    invalidUsername: string;
+    signInWithProvider: string;
+    orDivider: string;
+    logout: string;
+    showPassword: string;
+    hidePassword: string;
+    redirectingToProvider: string;
+    authErrorInvalidCredentials: string;
+    authErrorAccessDenied: string;
+    authErrorOidcFailed: string;
+    authErrorInvalidState: string;
+    authErrorSessionExpired: string;
+    authErrorGeneric: string;
 
     // Navigation
     navCharging: string;
@@ -117,8 +150,40 @@ const de: Translations = {
     appName: 'ChargeFlow',
     version: 'Version',
     loadingDatabase: 'Datenbank wird geladen…',
+    loadingAuth: 'Anmeldestatus wird geprüft…',
     lightMode: 'Heller Modus',
     darkMode: 'Dunkler Modus',
+
+    signIn: 'Anmelden',
+    signInSubtitle: 'Melde dich an, um auf deine Ladedaten zuzugreifen.',
+    setupTitle: 'Admin-Konto einrichten',
+    setupSubtitle: 'Erstelle das erste Konto, um ChargeFlow zu schützen.',
+    createAdminAccount: 'Admin-Konto erstellen',
+    username: 'Benutzername',
+    usernamePlaceholder: 'z.B. admin',
+    usernameOrEmail: 'Benutzername oder E-Mail',
+    usernameOrEmailPlaceholder: 'admin oder name@example.com',
+    emailOptional: 'E-Mail (optional)',
+    emailPlaceholder: 'name@example.com',
+    password: 'Passwort',
+    passwordPlaceholder: 'Mindestens 8 Zeichen',
+    confirmPassword: 'Passwort bestätigen',
+    confirmPasswordPlaceholder: 'Passwort wiederholen',
+    passwordTooShort: 'Das Passwort muss mindestens 8 Zeichen lang sein.',
+    passwordsDoNotMatch: 'Die Passwörter stimmen nicht überein.',
+    invalidUsername: 'Benutzername: 3–64 Zeichen (Buchstaben, Zahlen, ., _, @, -).',
+    signInWithProvider: 'Mit {provider} anmelden',
+    orDivider: 'oder',
+    logout: 'Abmelden',
+    showPassword: 'Passwort anzeigen',
+    hidePassword: 'Passwort verbergen',
+    redirectingToProvider: 'Weiterleitung zu {provider}…',
+    authErrorInvalidCredentials: 'Benutzername oder Passwort ist falsch.',
+    authErrorAccessDenied: 'Zugriff verweigert. Dein Konto ist nicht für diese Instanz freigegeben.',
+    authErrorOidcFailed: 'Die Anmeldung über den Identitätsanbieter ist fehlgeschlagen.',
+    authErrorInvalidState: 'Die Anmeldesitzung ist abgelaufen oder ungültig. Bitte versuche es erneut.',
+    authErrorSessionExpired: 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.',
+    authErrorGeneric: 'Anmeldung fehlgeschlagen. Bitte versuche es erneut.',
 
     navCharging: 'Laden',
     navStatistics: 'Statistik',
@@ -223,8 +288,40 @@ const en: Translations = {
     appName: 'ChargeFlow',
     version: 'Version',
     loadingDatabase: 'Loading database…',
+    loadingAuth: 'Checking sign-in status…',
     lightMode: 'Light mode',
     darkMode: 'Dark mode',
+
+    signIn: 'Sign in',
+    signInSubtitle: 'Sign in to access your charging data.',
+    setupTitle: 'Set up admin account',
+    setupSubtitle: 'Create the first account to protect ChargeFlow.',
+    createAdminAccount: 'Create admin account',
+    username: 'Username',
+    usernamePlaceholder: 'e.g. admin',
+    usernameOrEmail: 'Username or email',
+    usernameOrEmailPlaceholder: 'admin or name@example.com',
+    emailOptional: 'Email (optional)',
+    emailPlaceholder: 'name@example.com',
+    password: 'Password',
+    passwordPlaceholder: 'At least 8 characters',
+    confirmPassword: 'Confirm password',
+    confirmPasswordPlaceholder: 'Repeat password',
+    passwordTooShort: 'Password must be at least 8 characters long.',
+    passwordsDoNotMatch: 'Passwords do not match.',
+    invalidUsername: 'Username: 3–64 characters (letters, numbers, ., _, @, -).',
+    signInWithProvider: 'Sign in with {provider}',
+    orDivider: 'or',
+    logout: 'Sign out',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    redirectingToProvider: 'Redirecting to {provider}…',
+    authErrorInvalidCredentials: 'Invalid username or password.',
+    authErrorAccessDenied: 'Access denied. Your account is not authorized for this instance.',
+    authErrorOidcFailed: 'Sign-in with the identity provider failed.',
+    authErrorInvalidState: 'The sign-in session expired or is invalid. Please try again.',
+    authErrorSessionExpired: 'Your session has expired. Please sign in again.',
+    authErrorGeneric: 'Sign-in failed. Please try again.',
 
     navCharging: 'Charging',
     navStatistics: 'Statistics',

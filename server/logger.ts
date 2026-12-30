@@ -1,5 +1,5 @@
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-export type LogComponent = 'server' | 'http' | 'db' | 'mqtt' | 'csv' | 'process';
+export type LogComponent = 'server' | 'http' | 'db' | 'mqtt' | 'csv' | 'process' | 'auth';
 export type LogContext = Record<string, unknown>;
 
 export interface ErrorDetails {
@@ -15,7 +15,7 @@ const LEVEL_WEIGHTS: Record<LogLevel, number> = {
     error: 40,
 };
 
-const SENSITIVE_KEY_PATTERN = /password|secret|token|authorization/i;
+const SENSITIVE_KEY_PATTERN = /password|secret|token|authorization|cookie|session|code/i;
 const loggedErrors = new WeakSet<object>();
 
 function parseLogLevel(rawLevel: string | undefined): LogLevel {
@@ -47,6 +47,32 @@ export function sanitizeUrl(rawUrl: string): string {
     } catch {
         return trimmed.replace(/:\/\/[^@/\s]+@/, '://***@');
     }
+}
+
+const SENSITIVE_QUERY_PARAM_PATTERN = /^(code|state|id_token|access_token|refresh_token|token|session_state|id_token_hint)$/i;
+
+export function sanitizeRequestPath(originalUrl: string): string {
+    const queryIndex = originalUrl.indexOf('?');
+    if (queryIndex === -1) {
+        return originalUrl;
+    }
+
+    const pathname = originalUrl.slice(0, queryIndex);
+    if (pathname.startsWith('/api/auth/oidc/callback')) {
+        return `${pathname}?[REDACTED]`;
+    }
+
+    const rawQuery = originalUrl.slice(queryIndex + 1);
+    const params = new URLSearchParams(rawQuery);
+    let redacted = false;
+    for (const key of Array.from(params.keys())) {
+        if (SENSITIVE_QUERY_PARAM_PATTERN.test(key)) {
+            params.set(key, '[REDACTED]');
+            redacted = true;
+        }
+    }
+
+    return redacted ? `${pathname}?${params.toString()}` : originalUrl;
 }
 
 export function markErrorLogged(err: unknown): void {
