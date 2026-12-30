@@ -1,6 +1,9 @@
 name: Dependabot Auto-Merge
 
-on: pull_request_target
+on:
+  workflow_run:
+    workflows: ["Build & Publish Docker Images"]
+    types: [completed]
 
 permissions:
   contents: write
@@ -9,17 +12,34 @@ permissions:
 jobs:
   dependabot:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
     steps:
-      - name: Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@v3
-        with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
-
-      - name: Enable auto-merge for non-major updates
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
-        run: gh pr merge --auto --squash "$PR_URL"
+      - name: Rebase-merge non-major Dependabot PR
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          PR_JSON=$(gh pr list -R "$REPO" --state open --head "$HEAD_BRANCH" --json number,author,headRefOid,commits)
+          PR_NUMBER=$(echo "$PR_JSON" | jq -r --arg sha "$HEAD_SHA" '.[] | select(.author.login == "app/dependabot" or .author.login == "dependabot[bot]") | select(.headRefOid == $sha) | .number' | head -n 1)
+
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No matching open Dependabot PR found for $HEAD_BRANCH ($HEAD_SHA)."
+            exit 0
+          fi
+
+          COMMIT_MSG=$(echo "$PR_JSON" | jq -r --argjson num "$PR_NUMBER" '.[] | select(.number == $num) | .commits | map(.messageBody) | join("\n")')
+
+          if echo "$COMMIT_MSG" | grep -q 'update-type: version-update:semver-major'; then
+            echo "Skipping PR #$PR_NUMBER because it contains a semver-major update."
+            exit 0
+          fi
+
+          echo "Rebase-merging Dependabot PR #$PR_NUMBER..."
+          gh pr merge "$PR_NUMBER" -R "$REPO" --rebase || gh pr merge "$PR_NUMBER" -R "$REPO" --auto --rebase
