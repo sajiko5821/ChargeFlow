@@ -36,14 +36,19 @@ interface UseDatabase {
     deleteDeal: (id: string) => Promise<void>;
 }
 
-export function useDatabase(): UseDatabase {
+export function useDatabase(enabled: boolean = true): UseDatabase {
     const [ready, setReady] = useState(false);
     const [carData, setCarData] = useState<CarData>(DEFAULT_CAR);
     const [sessions, setSessions] = useState<ChargingSession[]>([]);
     const [deals, setDeals] = useState<ChargerDeal[]>([]);
 
-    // Initialize DB on mount
+    // Initialize DB when enabled (after auth check passes)
     useEffect(() => {
+        if (!enabled) {
+            return;
+        }
+
+        let cancelled = false;
         initDatabase()
             .then(async () => {
                 const [carResult, sessionsResult, dealsResult] = await Promise.allSettled([
@@ -51,6 +56,8 @@ export function useDatabase(): UseDatabase {
                     getAllSessions(),
                     getAllDeals(),
                 ]);
+
+                if (cancelled) return;
 
                 if (carResult.status === 'fulfilled') {
                     setCarData(carResult.value);
@@ -73,10 +80,16 @@ export function useDatabase(): UseDatabase {
                 setReady(true);
             })
             .catch((err) => {
+                if (cancelled) return;
                 logger.error('ui', 'Failed to initialize database', { action: 'init_database' }, err);
                 setReady(true);
             });
-    }, []);
+
+        return () => {
+            cancelled = true;
+            setReady(false);
+        };
+    }, [enabled]);
 
     const saveCar = useCallback(async (car: CarData) => {
         await saveCarAndPersist(car);
@@ -116,10 +129,10 @@ export function useDatabase(): UseDatabase {
     }, []);
 
     return {
-        ready,
-        carData,
-        sessions,
-        deals,
+        ready: enabled && ready,
+        carData: enabled ? carData : DEFAULT_CAR,
+        sessions: enabled ? sessions : [],
+        deals: enabled ? deals : [],
         saveCar,
         addSession: addSessionCb,
         updateSession: updateSessionCb,

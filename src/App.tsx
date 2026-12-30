@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from './hooks/useAuth';
 import { useDatabase } from './hooks/useDatabase';
 import { useTheme } from './hooks/useTheme';
 import { useI18n } from './i18n/I18nContext';
+import { AuthView } from './components/AuthView';
 import { BottomNav } from './components/BottomNav';
 import { CarTab } from './components/CarTab';
 import { ChargingTab } from './components/ChargingTab';
@@ -9,7 +11,7 @@ import { CalculatorTab } from './components/CalculatorTab';
 import { StatisticsTab } from './components/StatisticsTab';
 import type { TabId } from './types';
 import { TAB_ORDER } from './types';
-import { Zap, Loader2, Sun, Moon, Languages } from 'lucide-react';
+import { Zap, Loader2, Sun, Moon, Languages, LogOut } from 'lucide-react';
 
 function getTabFromPath(): TabId {
   const pathname = window.location.pathname;
@@ -21,6 +23,8 @@ function getTabFromPath(): TabId {
 
 function App() {
   const [activeTab, setActiveTab] = useState<TabId>(getTabFromPath);
+  const auth = useAuth();
+  const dataEnabled = !auth.loading && (!auth.status.authEnabled || auth.status.authenticated);
   const {
     ready,
     carData,
@@ -33,17 +37,19 @@ function App() {
     addDeal,
     updateDeal,
     deleteDeal,
-  } = useDatabase();
+  } = useDatabase(dataEnabled);
   const { theme, toggleTheme } = useTheme();
   const { t, locale, setLocale } = useI18n();
 
-  // Sync activeTab with URL path
+  // Sync activeTab with URL path only when authenticated / auth disabled
+  // so unauthenticated URLs are preserved for returnTo across login redirects
   useEffect(() => {
+    if (!dataEnabled) return;
     const newPath = `/${activeTab}`;
     if (window.location.pathname !== newPath) {
       window.history.pushState(null, '', newPath);
     }
-  }, [activeTab]);
+  }, [activeTab, dataEnabled]);
 
   // Sync URL path changes (browser back/forward) with activeTab
   useEffect(() => {
@@ -55,6 +61,30 @@ function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  if (auth.loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[100dvh] gap-3 text-[var(--color-text-muted)]">
+        <Loader2 size={32} className="animate-spin text-[var(--color-primary)]" />
+        <p className="text-sm font-medium">{t.loadingAuth}</p>
+      </div>
+    );
+  }
+
+  if (auth.status.authEnabled && !auth.status.authenticated) {
+    return (
+      <AuthView
+        status={auth.status}
+        authError={auth.authError}
+        submitting={auth.submitting}
+        redirectingToOidc={auth.redirectingToOidc}
+        onLogin={auth.login}
+        onSetup={auth.setup}
+        onOidcLogin={auth.startOidcLogin}
+        onClearError={auth.clearAuthError}
+      />
+    );
+  }
 
   if (!ready) {
     return (
@@ -101,6 +131,17 @@ function App() {
             >
               {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
             </button>
+            {auth.status.authEnabled && (
+              <button
+                onClick={() => void auth.logout()}
+                disabled={auth.submitting}
+                className="p-2 rounded-xl text-[var(--color-text-muted)] hover:bg-[var(--color-highlight-muted)] active:scale-90 transition-all disabled:opacity-60"
+                aria-label={auth.status.user ? `${t.logout} (${auth.status.user.displayName})` : t.logout}
+                title={auth.status.user ? `${t.logout} (${auth.status.user.displayName})` : t.logout}
+              >
+                <LogOut size={19} />
+              </button>
+            )}
           </div>
         </div>
       </header>
