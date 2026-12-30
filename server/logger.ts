@@ -279,6 +279,8 @@ export const logger = {
 };
 
 export function printStartupBanner(version: string): void {
+    const timestamp = new Date().toISOString();
+    const prefix = `${timestamp} [INFO] [server] `;
     const banner = [
         " .-----------------.",
         "/         /|        \\    ____ _                            _____ _",
@@ -289,7 +291,9 @@ export function printStartupBanner(version: string): void {
         "|     '---|##/      |                         |___/",
         "\\         |#/       /   Version: " + version,
         " '-----------------'",
-    ].join('\n');
+    ]
+        .map((line) => `${prefix}${line}`)
+        .join('\n');
 
     console.log(banner);
 }
