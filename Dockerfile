@@ -1,24 +1,23 @@
 # ── Stage 1: Build frontend & server ──
-FROM node:25-alpine AS builder
+FROM node:26-alpine AS builder
+RUN apk add --no-cache python3 make g++
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN npm run build && npm prune --omit=dev && npm cache clean --force
 
 # ── Stage 2: Production image ──
-FROM node:25-alpine
+FROM node:26-alpine
 
 # Install su-exec to switch users safely at runtime
 RUN apk add --no-cache su-exec
 
 WORKDIR /app
 
-# Install only production + server deps
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
-# Copy built frontend & compiled server
+# Copy package.json (ESM), production deps, built frontend & compiled server
+COPY package.json ./
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
 
