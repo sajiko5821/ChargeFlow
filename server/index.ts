@@ -7,6 +7,15 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
+import {
+    extractErrorDetails,
+    isErrorLogged,
+    logger,
+    markErrorLogged,
+    printStartupBanner,
+    sanitizeUrl,
+} from './logger.js';
+import { resolveAppVersion } from './version.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -73,13 +82,43 @@ interface HomeAssistantDiscoverySensor {
 
 let mqttClient: MqttClient | null = null;
 let mqttClientConfigKey = '';
+const intentionallyClosedMqttClients = new WeakSet<MqttClient>();
+
+function closeMqttClient(client: MqttClient | null): void {
+    if (!client) return;
+    intentionallyClosedMqttClients.add(client);
+    client.end(true);
+}
+
+const APP_VERSION = resolveAppVersion();
+const dbPath = process.env.DB_PATH || path.join(__dirname, 'chargeflow.db');
+
+printStartupBanner(APP_VERSION);
+
+logger.info('server', `Starting ChargeFlow ${APP_VERSION}`, {
+    version: APP_VERSION,
+    nodeVersion: process.version,
+    env: IS_PRODUCTION ? 'production' : 'development',
+    port: PORT,
+    dbPath,
+    csvPath: CSV_PATH || 'disabled',
+});
+
+process.on('uncaughtException', (err) => {
+    logger.error('process', 'Uncaught exception', { version: APP_VERSION }, err);
+    process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+    logger.error('process', 'Unhandled promise rejection', { version: APP_VERSION }, reason);
+});
 
 // ── Database Setup ──
-const dbPath = process.env.DB_PATH || path.join(__dirname, 'chargeflow.db');
-const db = new Database(dbPath);
-db.pragma('journal_mode = WAL');
+function initDatabase(databasePath: string): Database.Database {
+    const database = new Database(databasePath);
+    database.pragma('journal_mode = WAL');
 
-db.exec(`
+    database.exec(`
   CREATE TABLE IF NOT EXISTS car (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     name TEXT NOT NULL,
@@ -89,7 +128,7 @@ db.exec(`
   );
 `);
 
-db.exec(`
+    database.exec(`
   CREATE TABLE IF NOT EXISTS charging_session (
     id TEXT PRIMARY KEY,
     date TEXT NOT NULL,
@@ -102,7 +141,7 @@ db.exec(`
   );
 `);
 
-db.exec(`
+    database.exec(`
     CREATE TABLE IF NOT EXISTS charger_deal (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -111,20 +150,20 @@ db.exec(`
     );
 `);
 
-const sessionColumns = db.prepare(`PRAGMA table_info(charging_session)`).all() as Array<Record<string, unknown>>;
-const sessionColumnNames = new Set(sessionColumns.map((column) => String(column.name)));
-if (!sessionColumnNames.has('charger_deal_id')) {
-    db.exec('ALTER TABLE charging_session ADD COLUMN charger_deal_id TEXT');
-}
-if (!sessionColumnNames.has('price_source')) {
-    db.exec('ALTER TABLE charging_session ADD COLUMN price_source TEXT');
-}
+    const sessionColumns = database.prepare(`PRAGMA table_info(charging_session)`).all() as Array<Record<string, unknown>>;
+    const sessionColumnNames = new Set(sessionColumns.map((column) => String(column.name)));
+    if (!sessionColumnNames.has('charger_deal_id')) {
+        database.exec('ALTER TABLE charging_session ADD COLUMN charger_deal_id TEXT');
+    }
+    if (!sessionColumnNames.has('price_source')) {
+        database.exec('ALTER TABLE charging_session ADD COLUMN price_source TEXT');
+    }
 
-db.exec(`
+    database.exec(`
   CREATE INDEX IF NOT EXISTS idx_session_date ON charging_session(date DESC);
 `);
 
-db.exec(`
+    database.exec(`
     CREATE TABLE IF NOT EXISTS mqtt_config (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         enabled INTEGER NOT NULL DEFAULT 0,
@@ -137,19 +176,31 @@ db.exec(`
     );
 `);
 
-db.prepare(`
+    database.prepare(`
     INSERT INTO mqtt_config (id, enabled, broker_url, username, password, topic_prefix, discovery_prefix, client_id)
     VALUES (1, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO NOTHING
 `).run(
-    MQTT_ENV_ENABLED ? 1 : 0,
-    MQTT_ENV_BROKER_URL,
-    MQTT_ENV_USERNAME,
-    MQTT_ENV_PASSWORD,
-    MQTT_ENV_TOPIC_PREFIX,
-    MQTT_ENV_DISCOVERY_PREFIX,
-    MQTT_ENV_CLIENT_ID
-);
+        MQTT_ENV_ENABLED ? 1 : 0,
+        MQTT_ENV_BROKER_URL,
+        MQTT_ENV_USERNAME,
+        MQTT_ENV_PASSWORD,
+        MQTT_ENV_TOPIC_PREFIX,
+        MQTT_ENV_DISCOVERY_PREFIX,
+        MQTT_ENV_CLIENT_ID
+    );
+
+    return database;
+}
+
+let db: Database.Database;
+try {
+    db = initDatabase(dbPath);
+    logger.info('db', 'SQLite database connected and initialized', { dbPath });
+} catch (err) {
+    logger.connectionFailed('db', dbPath, err, { operation: 'database_init' });
+    process.exit(1);
+}
 
 // ── Middleware ──
 app.disable('x-powered-by');
@@ -196,12 +247,44 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '100kb' }));
 
+app.use((req, res, next) => {
+    const startTime = Date.now();
+    res.on('finish', () => {
+        const durationMs = Date.now() - startTime;
+        if (res.statusCode >= 500 && !res.locals.errorLogged) {
+            logger.error('http', 'HTTP request failed', {
+                method: req.method,
+                path: req.originalUrl,
+                status: res.statusCode,
+                durationMs,
+                ip: req.ip,
+            });
+        } else if (res.statusCode >= 400 && req.originalUrl.startsWith('/api') && !res.locals.errorLogged) {
+            logger.warn('http', 'API request returned client error', {
+                method: req.method,
+                path: req.originalUrl,
+                status: res.statusCode,
+                durationMs,
+                ip: req.ip,
+            });
+        }
+    });
+    next();
+});
+
 const mutationLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 120,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: 'Too many requests, please try again later.' },
+    handler: (req, res) => {
+        logger.warn('http', 'Rate limit exceeded', {
+            method: req.method,
+            path: req.originalUrl,
+            ip: req.ip,
+        });
+        res.status(429).json({ error: 'Too many requests, please try again later.' });
+    },
 });
 const mutationMiddleware = IS_PRODUCTION ? [mutationLimiter] : [];
 
@@ -319,9 +402,9 @@ function syncCsv(): void {
         }
 
         fs.writeFileSync(CSV_PATH, lines.join('\n') + '\n', 'utf-8');
-        console.log(`CSV synced → ${CSV_PATH}`);
+        logger.info('csv', 'CSV export synced', { path: CSV_PATH });
     } catch (err) {
-        console.error('CSV sync error:', err);
+        logger.error('csv', 'Failed to sync CSV export', { path: CSV_PATH }, err);
     }
 }
 
@@ -427,6 +510,8 @@ function publishMqtt(client: MqttClient, topic: string, payload: string, retain 
     return new Promise((resolve, reject) => {
         client.publish(topic, payload, { qos: 1, retain }, (err) => {
             if (err) {
+                logger.error('mqtt', 'Failed to publish MQTT message', { topic }, err);
+                markErrorLogged(err);
                 reject(err);
                 return;
             }
@@ -485,10 +570,15 @@ async function ensureMqttClient(config: MqttConfig): Promise<MqttClient> {
     }
 
     if (mqttClient) {
-        mqttClient.end(true);
+        closeMqttClient(mqttClient);
         mqttClient = null;
         mqttClientConfigKey = '';
     }
+
+    const safeBrokerUrl = sanitizeUrl(config.brokerUrl.trim());
+    const clientId = config.clientId.trim().length > 0
+        ? config.clientId.trim()
+        : `chargeflow_${Math.random().toString(16).slice(2, 10)}`;
 
     const options: IClientOptions = {
         username: config.username,
@@ -496,26 +586,84 @@ async function ensureMqttClient(config: MqttConfig): Promise<MqttClient> {
         reconnectPeriod: 0,
         connectTimeout: 5000,
         clean: true,
-        clientId: config.clientId.trim().length > 0
-            ? config.clientId.trim()
-            : `chargeflow_${Math.random().toString(16).slice(2, 10)}`,
+        clientId,
     };
 
     const { connect } = await import('mqtt');
     const client = connect(config.brokerUrl.trim(), options);
 
     await new Promise<void>((resolve, reject) => {
-        const onConnect = (): void => {
+        let settled = false;
+
+        const cleanup = (): void => {
+            client.off('connect', onConnect);
             client.off('error', onError);
+            client.off('close', onClose);
+        };
+
+        const onConnect = (): void => {
+            if (settled) return;
+            settled = true;
+            cleanup();
             resolve();
         };
+
         const onError = (err: Error): void => {
-            client.off('connect', onConnect);
+            if (settled) return;
+            settled = true;
+            cleanup();
+            closeMqttClient(client);
+            logger.connectionFailed('mqtt', safeBrokerUrl, err, {
+                clientId,
+                username: config.username || undefined,
+                phase: 'connect',
+            });
+            reject(err);
+        };
+
+        const onClose = (): void => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            closeMqttClient(client);
+            const err = new Error(`MQTT connection closed before connect (timeout ${options.connectTimeout}ms)`);
+            logger.connectionFailed('mqtt', safeBrokerUrl, err, {
+                clientId,
+                username: config.username || undefined,
+                phase: 'connect',
+                timeoutMs: options.connectTimeout,
+            });
             reject(err);
         };
 
         client.once('connect', onConnect);
         client.once('error', onError);
+        client.once('close', onClose);
+    });
+
+    logger.info('mqtt', 'Connected to MQTT broker', { brokerUrl: safeBrokerUrl, clientId });
+
+    client.on('error', (err) => {
+        logger.connectionFailed('mqtt', safeBrokerUrl, err, { clientId, phase: 'runtime' });
+        if (mqttClient === client) {
+            closeMqttClient(client);
+            mqttClient = null;
+            mqttClientConfigKey = '';
+        }
+    });
+
+    client.on('offline', () => {
+        logger.warn('mqtt', 'MQTT client went offline', { brokerUrl: safeBrokerUrl, clientId });
+    });
+
+    client.on('close', () => {
+        if (!intentionallyClosedMqttClients.has(client)) {
+            logger.warn('mqtt', 'MQTT connection closed unexpectedly', { brokerUrl: safeBrokerUrl, clientId });
+            if (mqttClient === client) {
+                mqttClient = null;
+                mqttClientConfigKey = '';
+            }
+        }
     });
 
     mqttClient = client;
@@ -725,19 +873,48 @@ async function pushMqttSnapshot(): Promise<void> {
     await publishMqtt(client, stateTopic, statePayload, true);
 }
 
+function logMqttPushFailure(
+    trigger: 'startup' | 'sync' | 'api_config_update' | 'api_manual_push',
+    err: unknown,
+    brokerUrl?: string
+): void {
+    const rawUrl = brokerUrl ?? (() => {
+        try {
+            return getMqttConfig().brokerUrl;
+        } catch {
+            return '';
+        }
+    })();
+    const safeBrokerUrl = rawUrl ? sanitizeUrl(rawUrl) : undefined;
+
+    if (isErrorLogged(err)) {
+        logger.warn('mqtt', 'MQTT snapshot push aborted after connection/publish failure', {
+            trigger,
+            brokerUrl: safeBrokerUrl,
+            reason: extractErrorDetails(err).message,
+        });
+        return;
+    }
+
+    logger.error('mqtt', 'MQTT snapshot push failed', {
+        trigger,
+        brokerUrl: safeBrokerUrl,
+    }, err);
+}
+
 async function syncExternalTargets(): Promise<void> {
     // Keep CSV export synchronous (part of the core write path)
     syncCsv();
     // Trigger MQTT snapshot asynchronously so API writes don't block on broker health
     void pushMqttSnapshot().catch((err) => {
-        console.error('MQTT push error:', err);
+        logMqttPushFailure('sync', err);
     });
 }
 
 // Initial sync on startup
 syncCsv();
 void pushMqttSnapshot().catch((err) => {
-    console.error('Initial MQTT push error:', err);
+    logMqttPushFailure('startup', err);
 });
 
 // ── Car Routes ──
@@ -1051,7 +1228,7 @@ app.put('/api/mqtt', ...mutationMiddleware, async (req, res) => {
     );
 
     if (!nextConfig.enabled && mqttClient) {
-        mqttClient.end(true);
+        closeMqttClient(mqttClient);
         mqttClient = null;
         mqttClientConfigKey = '';
     }
@@ -1060,9 +1237,10 @@ app.put('/api/mqtt', ...mutationMiddleware, async (req, res) => {
         try {
             await pushMqttSnapshot();
         } catch (err) {
+            logMqttPushFailure('api_config_update', err, nextConfig.brokerUrl);
             res.status(502).json({
                 error: 'MQTT configuration saved, but push failed',
-                details: err instanceof Error ? err.message : 'Unknown MQTT error',
+                details: extractErrorDetails(err).message,
             });
             return;
         }
@@ -1082,9 +1260,10 @@ app.post('/api/mqtt/push', ...mutationMiddleware, async (_req, res) => {
         await pushMqttSnapshot();
         res.json({ ok: true });
     } catch (err) {
+        logMqttPushFailure('api_manual_push', err, config.brokerUrl);
         res.status(502).json({
             error: 'MQTT push failed',
-            details: err instanceof Error ? err.message : 'Unknown MQTT error',
+            details: extractErrorDetails(err).message,
         });
     }
 });
@@ -1107,7 +1286,102 @@ app.get('/{*path}', (_req, res) => {
     res.sendFile(path.join(distPath, 'index.html'));
 });
 
-// ── Start ──
-app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ChargeFlow running on http://0.0.0.0:${PORT}`);
+// ── Error Handling ──
+app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+        next(err);
+        return;
+    }
+
+    const errRecord = typeof err === 'object' && err !== null ? (err as Record<string, unknown>) : null;
+    const rawStatus = errRecord?.status ?? errRecord?.statusCode;
+    const status = typeof rawStatus === 'number' && Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599
+        ? rawStatus
+        : 500;
+    const isServerError = status >= 500;
+
+    const errName = typeof errRecord?.name === 'string' ? errRecord.name : '';
+    const errCode = typeof errRecord?.code === 'string' ? errRecord.code : '';
+    const component = errName === 'SqliteError' || errCode.startsWith('SQLITE_') ? 'db' : 'http';
+
+    res.locals.errorLogged = true;
+    const details = extractErrorDetails(err);
+    const context = {
+        method: req.method,
+        path: req.originalUrl,
+        status,
+        ip: req.ip,
+    };
+
+    if (isServerError) {
+        logger.error(component, 'Unhandled request error', context, err);
+    } else {
+        logger.warn(component, 'Request error', context, err);
+    }
+
+    if (req.originalUrl.startsWith('/api')) {
+        res.status(status).json({
+            error: isServerError ? 'Internal server error' : details.message,
+        });
+        return;
+    }
+
+    res.status(status).type('text/plain').send(isServerError ? 'Internal server error' : details.message);
 });
+
+// ── Start ──
+const server = app.listen(PORT, '0.0.0.0', () => {
+    logger.info('server', `ChargeFlow ${APP_VERSION} listening on http://0.0.0.0:${PORT}`, {
+        version: APP_VERSION,
+        host: '0.0.0.0',
+        port: PORT,
+    });
+});
+
+server.on('error', (err) => {
+    logger.connectionFailed('http', `http://0.0.0.0:${PORT}`, err, { port: PORT, phase: 'listen' });
+    process.exit(1);
+});
+
+server.on('clientError', (err, socket) => {
+    const remoteAddress = 'remoteAddress' in socket ? socket.remoteAddress : undefined;
+    const remotePort = 'remotePort' in socket ? socket.remotePort : undefined;
+    logger.warn('http', 'Incoming HTTP client connection failed', { remoteAddress, remotePort }, err);
+    if (socket.writable) {
+        socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+    } else {
+        socket.destroy();
+    }
+});
+
+let shuttingDown = false;
+function shutdown(signal: string): void {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info('server', `Received ${signal}, shutting down ChargeFlow ${APP_VERSION}`, {
+        signal,
+        version: APP_VERSION,
+    });
+
+    if (mqttClient) {
+        closeMqttClient(mqttClient);
+        mqttClient = null;
+        mqttClientConfigKey = '';
+    }
+
+    server.close((err) => {
+        if (err) {
+            logger.error('server', 'Error while closing HTTP server', { signal }, err);
+        }
+        try {
+            db.close();
+            logger.info('db', 'SQLite database closed cleanly');
+        } catch (dbErr) {
+            logger.error('db', 'Error while closing SQLite database', { dbPath }, dbErr);
+        }
+        process.exit(err ? 1 : 0);
+    });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

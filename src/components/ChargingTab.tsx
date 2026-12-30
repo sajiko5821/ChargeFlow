@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ChargerDeal, ChargingSession } from '../types';
 import { useI18n } from '../i18n/I18nContext';
+import { logger } from '../utils/logger';
 
 interface ChargingTabProps {
     sessions: ChargingSession[];
@@ -145,7 +146,7 @@ export function ChargingTab({ sessions, deals, onAddSession, onUpdateSession, on
             setNote('');
             setShowForm(false);
         } catch (err) {
-            console.error('Error saving:', err);
+            logger.error('ui', 'Failed to save charging session', { action: 'add_session', sessionId: newSession.id }, err);
             alert(t.errorSavingSession);
         }
     };
@@ -154,7 +155,7 @@ export function ChargingTab({ sessions, deals, onAddSession, onUpdateSession, on
         try {
             await onDeleteSession(id);
         } catch (err) {
-            console.error('Error deleting:', err);
+            logger.error('ui', 'Failed to delete charging session', { action: 'delete_session', sessionId: id }, err);
         }
         if (editingSessionId === id) {
             setEditingSessionId(null);
@@ -200,7 +201,7 @@ export function ChargingTab({ sessions, deals, onAddSession, onUpdateSession, on
             await onUpdateSession(updatedSession);
             cancelEdit();
         } catch (err) {
-            console.error('Error updating:', err);
+            logger.error('ui', 'Failed to update charging session', { action: 'update_session', sessionId: id }, err);
             alert(t.errorSavingSession);
         }
     };

@@ -13,6 +13,7 @@ import {
     deleteDealAndPersist,
 } from '../db/database';
 import type { CarData, ChargerDeal, ChargingSession } from '../types';
+import { logger } from '../utils/logger';
 
 const DEFAULT_CAR: CarData = {
     name: '',
@@ -54,25 +55,25 @@ export function useDatabase(): UseDatabase {
                 if (carResult.status === 'fulfilled') {
                     setCarData(carResult.value);
                 } else {
-                    console.error('Failed to load car data:', carResult.reason);
+                    logger.error('ui', 'Failed to load car data', { action: 'load_car' }, carResult.reason);
                 }
 
                 if (sessionsResult.status === 'fulfilled') {
                     setSessions(sessionsResult.value);
                 } else {
-                    console.error('Failed to load sessions:', sessionsResult.reason);
+                    logger.error('ui', 'Failed to load sessions', { action: 'load_sessions' }, sessionsResult.reason);
                 }
 
                 if (dealsResult.status === 'fulfilled') {
                     setDeals(dealsResult.value);
                 } else {
-                    console.error('Failed to load deals:', dealsResult.reason);
+                    logger.error('ui', 'Failed to load deals', { action: 'load_deals' }, dealsResult.reason);
                 }
 
                 setReady(true);
             })
             .catch((err) => {
-                console.error('Failed to initialize database:', err);
+                logger.error('ui', 'Failed to initialize database', { action: 'init_database' }, err);
                 setReady(true);
             });
     }, []);

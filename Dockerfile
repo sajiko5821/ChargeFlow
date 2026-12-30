@@ -17,6 +17,9 @@ RUN apk add --no-cache su-exec
 
 WORKDIR /app
 
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+
 # Copy package.json (ESM), production deps, built frontend & compiled server
 COPY package.json ./
 COPY --from=builder /app/node_modules ./node_modules
