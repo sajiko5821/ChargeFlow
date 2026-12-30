@@ -106,6 +106,11 @@ export function initAuthTables(db: Database.Database): void {
     `);
 }
 
+export function countUsers(db: Database.Database): number {
+    const row = db.prepare('SELECT COUNT(*) AS count FROM auth_user').get() as { count: number };
+    return Number(row.count);
+}
+
 export function countLocalUsers(db: Database.Database): number {
     const row = db.prepare('SELECT COUNT(*) AS count FROM auth_user WHERE password_hash IS NOT NULL').get() as { count: number };
     return Number(row.count);
@@ -172,7 +177,7 @@ export function createLocalUser(db: Database.Database, input: CreateLocalUserInp
 
 export function createFirstLocalUserAtomic(db: Database.Database, input: CreateLocalUserInput): AuthUserRecord | null {
     const runTx = db.transaction((data: CreateLocalUserInput): AuthUserRecord | null => {
-        if (countLocalUsers(db) > 0) {
+        if (countUsers(db) > 0) {
             return null;
         }
         return createLocalUser(db, data);
@@ -325,7 +330,13 @@ export async function bootstrapAdminUser(db: Database.Database, config: AuthConf
     }
 
     const passwordHash = await hashPassword(config.adminPassword);
-    const created = createFirstLocalUserAtomic(db, {
+    const createBootstrapLocalUserAtomic = db.transaction((data: CreateLocalUserInput): AuthUserRecord | null => {
+        if (countLocalUsers(db) > 0) {
+            return null;
+        }
+        return createLocalUser(db, data);
+    });
+    const created = createBootstrapLocalUserAtomic({
         username: config.adminUsername,
         email: config.adminEmail || null,
         displayName: config.adminUsername,

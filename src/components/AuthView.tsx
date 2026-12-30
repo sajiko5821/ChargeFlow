@@ -263,6 +263,27 @@ export function AuthView({
                                 {submitting ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
                                 {t.createAdminAccount}
                             </button>
+
+                            {status.oidcEnabled && (
+                                <>
+                                    <div className="relative flex items-center py-1">
+                                        <div className="flex-grow border-t border-[var(--color-border)]" />
+                                        <span className="mx-3 shrink text-xs font-medium uppercase text-[var(--color-text-muted)]">
+                                            {t.orDivider}
+                                        </span>
+                                        <div className="flex-grow border-t border-[var(--color-border)]" />
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={onOidcLogin}
+                                        className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 border border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-highlight-muted)] text-[var(--color-text)]"
+                                    >
+                                        <LogIn size={16} />
+                                        {t.signInWithProvider.replace('{provider}', providerLabel)}
+                                    </button>
+                                </>
+                            )}
                         </form>
                     ) : (
                         <div className="space-y-4">

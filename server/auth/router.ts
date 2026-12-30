@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import type Database from 'better-sqlite3';
 import type { AuthConfig } from './config.js';
 import {
-    countLocalUsers,
+    countUsers,
     createFirstLocalUserAtomic,
     findLocalUserByIdentifier,
     findUserById,
@@ -88,7 +88,7 @@ export function createAuthRouter(db: Database.Database, config: AuthConfig, isPr
         const apiKeyAuthenticated = bearerToken !== null && isValidApiKey(bearerToken, config);
         const session = apiKeyAuthenticated ? null : getSessionFromRequest(db, req, config);
         const authenticated = apiKeyAuthenticated || session !== null;
-        const needsSetup = config.localEnabled && countLocalUsers(db) === 0;
+        const needsSetup = config.localEnabled && countUsers(db) === 0;
 
         res.json({
             authEnabled: true,
@@ -105,6 +105,16 @@ export function createAuthRouter(db: Database.Database, config: AuthConfig, isPr
     router.post('/setup', loginLimiter, async (req, res) => {
         if (!config.enabled || !config.localEnabled) {
             res.status(403).json({ error: 'Local authentication is disabled' });
+            return;
+        }
+
+        if (!verifyCsrf(req, config)) {
+            logger.warn('auth', 'Blocked cross-origin setup request (CSRF check failed)', {
+                origin: req.headers.origin,
+                secFetchSite: req.headers['sec-fetch-site'],
+                ip: req.ip,
+            });
+            res.status(403).json({ error: 'Forbidden' });
             return;
         }
 
@@ -135,7 +145,7 @@ export function createAuthRouter(db: Database.Database, config: AuthConfig, isPr
             return;
         }
 
-        if (countLocalUsers(db) > 0) {
+        if (countUsers(db) > 0) {
             res.status(409).json({ error: 'Initial setup already completed' });
             return;
         }
@@ -171,6 +181,16 @@ export function createAuthRouter(db: Database.Database, config: AuthConfig, isPr
     router.post('/login', loginLimiter, async (req, res) => {
         if (!config.enabled || !config.localEnabled) {
             res.status(403).json({ error: 'Local authentication is disabled' });
+            return;
+        }
+
+        if (!verifyCsrf(req, config)) {
+            logger.warn('auth', 'Blocked cross-origin setup request (CSRF check failed)', {
+                origin: req.headers.origin,
+                secFetchSite: req.headers['sec-fetch-site'],
+                ip: req.ip,
+            });
+            res.status(403).json({ error: 'Forbidden' });
             return;
         }
 
