@@ -263,7 +263,7 @@ The backend exposes a REST API under `/api`. Full specification: [`docs/openapi.
 |--------|----------|-------------|
 | `GET` | `/api/health` | Public health check (never requires auth) |
 | `GET` | `/api/auth/status` | Get auth status, active user, and enabled login modes |
-| `POST` | `/api/auth/setup` | Create initial local admin account (when no local user exists) |
+| `POST` | `/api/auth/setup` | Create initial local admin account (when no user exists yet) |
 | `POST` | `/api/auth/login` | Local username/email + password login |
 | `POST` | `/api/auth/logout` | Destroy session and return optional OIDC logout URL |
 | `POST` | `/api/auth/password` | Change password for authenticated local account |

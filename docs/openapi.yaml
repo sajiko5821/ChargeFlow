@@ -68,7 +68,7 @@ paths:
     post:
       tags: [Auth]
       summary: Create initial local admin account
-      description: Only allowed when `AUTH_ENABLED=true`, `AUTH_LOCAL_ENABLED=true`, and no local user exists yet.
+      description: Only allowed when `AUTH_ENABLED=true`, `AUTH_LOCAL_ENABLED=true`, and no user (local or OIDC) exists yet.
       operationId: setupLocalAdmin
       security: []
       requestBody:
