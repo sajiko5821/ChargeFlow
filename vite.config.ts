@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -51,11 +51,28 @@ function resolveAppVersion(): string {
   return 'dev'
 }
 
+function htmlTitlePlugin(title: string): Plugin {
+  return {
+    name: 'html-title',
+    transformIndexHtml(html) {
+      return html
+        .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
+        .replace(
+          /<meta name="apple-mobile-web-app-title" content="[^"]*" \/>/,
+          `<meta name="apple-mobile-web-app-title" content="${title}" />`,
+        )
+    },
+  }
+}
+
+const appVersion = resolveAppVersion()
+const appTitle = appVersion.toLowerCase() === 'dev' ? 'ChargeFlow - Dev' : 'ChargeFlow'
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), htmlTitlePlugin(appTitle)],
   define: {
-    __APP_VERSION__: JSON.stringify(resolveAppVersion()),
+    __APP_VERSION__: JSON.stringify(appVersion),
   },
   server: {
     proxy: {
